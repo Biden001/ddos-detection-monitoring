@@ -63,4 +63,4 @@ Each triggered incident generates a timestamped forensic report inside `/var/log
 
 ## Author
 
-**Doan Quang Huy** — Network & System Administration Student, Hue University of Sciences.
+**Doan Quang Huy** — Student, Hue University of Sciences.
