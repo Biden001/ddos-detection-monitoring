@@ -1,55 +1,66 @@
-# 🌐 Thực Tập niên luận: Xây Dựng Hệ Thống Giám Sát Mạng Và Cảnh Báo Sớm Tấn Công DDoS
+# Network Traffic Monitoring & Real-Time DDoS Early Warning System
 
-![Ubuntu](https://img.shields.io/badge/OS-Ubuntu%20Server-E95420?style=flat-square&logo=ubuntu&logoColor=white)
-![Fastnetmon](https://img.shields.io/badge/Core-Fastnetmon-0052CC?style=flat-square&logo=linux&logoColor=white)
-![Prometheus](https://img.shields.io/badge/Database-Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
-![Grafana](https://img.shields.io/badge/Dashboard-Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)
-![Telegram](https://img.shields.io/badge/Alert-Telegram%20Bot-26A5E4?style=flat-square&logo=telegram&logoColor=white)
+A lab-tested network monitoring and Layer 3/Layer 4 DDoS early warning system built with open-source tools. The system captures live packet flows at the network edge, visualizes server and traffic metrics in real time, and delivers dual-channel alerts (local console/logs and Telegram Bot API) within seconds of an attack.
 
-Dự án này là tài liệu và mã nguồn phục vụ cho đồ án thực tập viết niên luận với mục tiêu nghiên cứu, thiết kế và triển khai một hệ thống giám sát dòng lưu lượng tại biên mạng. Hệ thống tích hợp cơ chế cảnh báo hai luồng nhằm tối ưu tốc độ phát hiện sự cố và giảm thiểu thời gian dịch vụ bị gián đoạn do các cuộc tấn công DDoS.
+## Architecture Overview
 
----
+![System Architecture](images/01-architecture.png)
 
-## 🚀 Kiến Trúc & Công Nghệ Sử Dụng
+The lab environment runs on an isolated `192.168.25.0/24` subnet with three core components:
+- **Ubuntu Server (`192.168.25.129` on VMware):** Target host running **FastNetMon** (using `AF_PACKET` on `ens33` to inspect raw traffic), **Node Exporter** (port `9100`), FastNetMon metrics exporter (port `9209`), and a custom `systemd` alerting service (`notify_attack.service`).
+- **Monitoring Host (Windows 11 + Docker Desktop):** Runs **Prometheus** (5-second scrape interval) and **Grafana** containers to store time-series metrics and render live dashboards.
+- **Attack Simulator (Kali Linux `192.168.25.100` on VMware):** Generates controlled Layer 3 and Layer 4 flood traffic using `hping3`.
 
-Hệ thống được thiết kế theo mô hình hai máy phối hợp (một Ubuntu Server đóng vai trò nạn nhân/giám sát và một máy Windows 11 làm trung tâm hiển thị), kết hợp các giải pháp mã nguồn mở:
+## Tech Stack
 
-* **Fastnetmon:** Đóng vai trò cốt lõi trong việc thu thập lưu lượng thông qua thư viện AF_PACKET và phát hiện tấn công DDoS dựa trên các ngưỡng lưu lượng thiết lập.
-* **Prometheus:** Cơ sở dữ liệu chuỗi thời gian, được cấu hình thu thập dữ liệu (5 giây một lần) từ Fastnetmon để lưu trữ các chỉ số mạng.
-* **Grafana:** Nền tảng trực quan hóa dữ liệu, cung cấp các Dashboard đồ họa để giám sát tổng thể tình trạng hệ thống theo thời gian thực.
-* **Telegram Bot API:** Kênh cảnh báo phụ trợ, nhận tín hiệu bất thường từ Prometheus và gửi tin nhắn cảnh báo trực tiếp đến thiết bị di động của quản trị viên.
-* **Kali Linux:** Môi trường được sử dụng để thực thi các lệnh `hping3`, đóng vai trò là máy tấn công để giả lập các kịch bản DDoS.
+- **Traffic Detection:** FastNetMon (`AF_PACKET`, `/etc/fastnetmon.conf`, `/etc/networks_list`)
+- **Metrics & Storage:** Prometheus, Node Exporter (deployed via Docker)
+- **Visualization:** Grafana
+- **Alerting & Automation:** Custom Bash script (`/usr/local/bin/notify_attack.sh`), `systemd`, Telegram Bot API
+- **Testing & Virtualization:** VMware Workstation, Kali Linux (`hping3`)
 
----
+## Key Features
 
-## 🎯 Chức Năng Chính
+- **Low-Overhead Packet Inspection:** Captures IP, port, protocol, byte/packet counts, and TCP flags (`SYN`, `ACK`, `RST`, `FIN`) directly from `ens33` without degrading normal web service performance.
+- **Real-Time Threshold Detection:** Continuously evaluates PPS (Packets Per Second) and bandwidth against configured thresholds, triggering alerts in **2–5 seconds** locally and **5–10 seconds** via Telegram.
+- **Dual-Channel Alerting:** Simultaneously prints and logs alerts to `/var/log/notify_attack.log` on the Ubuntu Server and pushes structured attack summaries (target IP, protocol, peak PPS, bandwidth, traffic sample) to Telegram.
+- **Attack Forensics Logging:** Automatically archives per-incident traffic reports in `/var/log/fastnetmon_attacks/`.
 
-* **Phân tích gói tin chuyên sâu:** Tiếp nhận và bóc tách các gói tin trực tiếp ở mức hệ điều hành, lấy các thông tin quan trọng (IP, Port, TCP flag) mà không làm suy giảm hiệu năng của máy chủ.
-* **Giám sát thời gian thực:** Phân tích và phát hiện tấn công theo thời gian thực (dưới 10 giây) thông qua việc liên tục so sánh các chỉ số thực tế với ngưỡng giới hạn cho phép.
-* **Cảnh báo đa kênh:** Vận hành hệ thống cảnh báo hai luồng song song: hiển thị trực tiếp lên màn hình hệ thống (dành cho người đang trực) và gửi tin nhắn qua Telegram (đảm bảo không bỏ sót cảnh báo).
+## Implementation & Verification
 
----
+### 1. Prometheus Scraping Configuration
+Prometheus scrapes both `node-exporter` (`192.168.25.129:9100`) and FastNetMon metrics (`192.168.25.129:9209`) every 5 seconds. Both targets are confirmed `UP`.
 
-## ⚔️ Kịch Bản Tấn Công Thử Nghiệm
+![Prometheus Targets](images/02-prometheus-targets.png)
+![Prometheus Config](images/02b-prometheus-config.png)
 
-Hệ thống đã được đánh giá qua việc giả lập các phương thức tấn công DDoS phổ biến bằng công cụ `hping3`:
+### 2. Server Resource Monitoring (Grafana + Node Exporter)
+Tracks baseline CPU, RAM, Disk, System Load, and Uptime on the Ubuntu Server in real time.
 
-1. **Tấn công tầng mạng (Layer 3):** 
-   * Sử dụng các kỹ thuật như *ICMP Flood*, *IP Null Attack* và *Smurf Attack* nhằm làm nghẽn băng thông của máy chủ.
-2. **Tấn công tầng giao vận (Layer 4):** 
-   * Sử dụng *TCP SYN Flood*, *UDP Flood* và *RST/FIN Flood* để làm cạn kiệt tài nguyên hệ thống và các bảng trạng thái kết nối.
+![Grafana Node Exporter](images/03-grafana-node-exporter.png)
 
----
+### 3. Traffic Spike Detection Under DDoS Simulation
+Controlled Layer 3 (`hping3 --icmp -i u1`) and Layer 4 (`hping3 --rst -i u1 -p 80`, TCP SYN/FIN) floods were executed from Kali Linux. Normal baseline traffic (~6 p/s, ~2 kb/s) spiked to **~6 kp/s** and **~1 Mb/s**, increasing web page load time from **1.60s** to **4.56s**.
 
-## 📊 Kết Quả Đánh Giá
+![Grafana DDoS Spike](images/04-grafana-ddos-spike.png)
 
-* **Thời gian phản ứng:** Hệ thống hoạt động nhạy bén, cảnh báo trên màn hình Ubuntu Server chỉ mất từ 2-5 giây và mất khoảng 5-10 giây để gửi thông báo tới Telegram Bot API.
-* **Độ chính xác:** Đạt mức ổn định khi phát hiện đúng các loại tấn công giả lập với băng thông và lượng gói tin đủ lớn.
+### 4. Real-Time Detection & Dual-Channel Alerting Demo
+Synchronized test capturing the Kali attack command, stopwatch verification (**5.29s** detection time), Grafana traffic spike, Telegram Bot alert, and Ubuntu Server console output.
 
----
+![Realtime Detection Demo](images/05-realtime-detection-demo.png)
 
-## 👥 Thông Tin Tác Giả
+### 5. Incident Log Archiving
+Each triggered incident generates a timestamped forensic report inside `/var/log/fastnetmon_attacks/`.
 
-* **Thành viên thực hiện:** Đoàn Quang Huy.
+![Attack Logs](images/06-attack-logs.png)
 
----
+## Known Limitations & Future Improvements
+
+- **Layer 3/4 Scope Only:** Currently detects volumetric and protocol floods (L3/L4); does not inspect encrypted Layer 7 HTTP/HTTPS payloads.
+- **Detection Only (No Auto-Mitigation):** Logs and alerts on attacks without automated traffic dropping (e.g., BGP FlowSpec, RTBH, or automated firewall rules).
+- **Resource Saturation Risk:** Because FastNetMon and the alerting script run directly on the target VM, extreme flood volumes can exhaust CPU/RAM and delay Telegram delivery. Moving packet capture to a mirrored port (SPAN/TAP) on an out-of-band collector is the planned next step.
+- **IPv4 Only:** IPv6 traffic monitoring is not yet configured.
+
+## Author
+
+**Doan Quang Huy** — Network & System Administration Student, Hue University of Sciences.
